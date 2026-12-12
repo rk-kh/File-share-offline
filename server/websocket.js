@@ -1,9 +1,12 @@
 // WebSocket: one long-lived TCP connection per browser. The server can PUSH data any time.
 // This is what makes chat "real time" (no page refresh needed).
 //
-// Messages are JSON. Browser -> server:  { type:'join', room, name }  { type:'chat', text }
-// Server -> browser: joined, users, chat, file, notice, error
+// Browser -> server:  join, chat, deleteFile
+// Server -> browser:  joined, users, chat, file, fileDeleted, notice, newmail, toast, error
+const fs = require('fs');
+const path = require('path');
 const { WebSocketServer } = require('ws');
+const { UPLOAD_DIR } = require('./config');
 const rooms = require('./rooms');
 const { log } = require('./logger');
 
@@ -40,17 +43,26 @@ function handleJoin(ws, msg) {
   }
   const room = rooms.getRoom(roomCode);
   const old = room.users.get(name);
-  if (old && old.readyState === 1) {
+  // The same browser tab reconnecting (for example after the phone slept) sends the same sessionId,
+  // so it may take over its old connection. A different person using the same name is refused.
+  const sessionId = typeof msg.sessionId === 'string' ? msg.sessionId.slice(0, 80) : '';
+  if (old && old.readyState === 1 && (!sessionId || old.sessionId !== sessionId)) {
     ws.send(JSON.stringify({ type: 'error', text: 'That name is already used in this room. Pick another name.' }));
     return;
   }
   ws.roomCode = roomCode;
   ws.userName = name;
+  ws.sessionId = sessionId;
   room.users.set(name, ws);
+  room.members.add(name);
+  if (old && old !== ws && old.readyState === 1) old.close(1000, 'Reconnected');
+
   ws.send(JSON.stringify({ type: 'joined', room: roomCode, name, messages: room.messages, files: room.files }));
   sendUsers(roomCode);
-  notice(roomCode, 'WebSocket', `${name} joined the room`);
-  log('WebSocket', `${name} joined room ${roomCode} (${room.users.size} online)`);
+  if (!old) {
+    notice(roomCode, 'WebSocket', `${name} joined the room`);
+    log('WebSocket', `${name} joined room ${roomCode} (${room.users.size} online)`);
+  }
 }
 
 function handleChat(ws, msg) {
@@ -60,6 +72,22 @@ function handleChat(ws, msg) {
   rooms.addMessage(ws.roomCode, message);
   broadcast(ws.roomCode, { type: 'chat', ...message });
   log('WebSocket', `chat in ${ws.roomCode} from ${ws.userName}`);
+}
+
+// Only the person who shared a file may delete it.
+function handleDeleteFile(ws, msg) {
+  const room = rooms.getRoom(ws.roomCode);
+  const file = room.files.find((f) => f.id === msg.id);
+  if (!file) return;
+  if (file.uploader !== ws.userName) {
+    ws.send(JSON.stringify({ type: 'toast', text: 'Only the person who shared a file can delete it.' }));
+    return;
+  }
+  fs.unlink(path.join(UPLOAD_DIR, ws.roomCode, file.storedName), () => {}); // remove from disk
+  rooms.removeFile(ws.roomCode, file.id);
+  broadcast(ws.roomCode, { type: 'fileDeleted', id: file.id });
+  notice(ws.roomCode, 'WebSocket', `${ws.userName} deleted "${file.filename}"`);
+  log('WebSocket', `${ws.userName} deleted file ${file.filename}`);
 }
 
 function handleLeave(ws) {
@@ -77,14 +105,29 @@ function handleLeave(ws) {
 function attach(httpServer) {
   const wss = new WebSocketServer({ server: httpServer, path: '/ws' });
   wss.on('connection', (ws) => {
+    ws.isAlive = true;
+    ws.on('pong', () => (ws.isAlive = true));
     ws.on('message', (raw) => {
       let msg;
       try { msg = JSON.parse(raw); } catch (e) { return; }
       if (msg.type === 'join') handleJoin(ws, msg);
-      else if (msg.type === 'chat' && ws.roomCode) handleChat(ws, msg);
+      else if (!ws.roomCode) return; // must join first
+      else if (msg.type === 'chat') handleChat(ws, msg);
+      else if (msg.type === 'deleteFile') handleDeleteFile(ws, msg);
     });
     ws.on('close', () => handleLeave(ws));
   });
+
+  // Heartbeat: every 30s ping everyone. A phone that went to sleep does not answer,
+  // so we drop it and its name becomes free again.
+  setInterval(() => {
+    wss.clients.forEach((ws) => {
+      if (!ws.isAlive) return ws.terminate();
+      ws.isAlive = false;
+      ws.ping();
+    });
+  }, 30000);
+
   log('WebSocket', 'ready on ws://<ip>:5000/ws');
 }
 

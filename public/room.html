@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>NetShare - Room</title>
   <link rel="stylesheet" href="css/style.css">
 </head>
@@ -12,9 +12,10 @@
     <span class="chip" id="roomChip">Room</span>
     <span class="chip" id="meChip">You</span>
     <span class="spacer"></span>
-    <a href="#" id="mailLink" target="_blank">Mailbox</a>
-    <a href="index.html">Leave</a>
+    <button type="button" class="nav-btn" id="mailBtn">Mailbox<span class="count" id="mailBadge" hidden>0</span></button>
+    <a class="nav-btn" href="index.html">Leave</a>
   </header>
+  <div class="conn-banner" id="connBanner" hidden>Connection lost. Reconnecting...</div>
 
   <!-- Tabs: only visible on phones, where one panel is shown at a time -->
   <nav class="tabs" aria-label="Room sections">
@@ -54,19 +55,96 @@
     <aside class="panel" data-tab="files">
       <h2>Shared files</h2>
       <div class="upload-box" id="dropBox">
-        <button class="btn" type="button" id="pickBtn">Choose a file</button>
-        <input type="file" id="fileInput" hidden>
-        <p class="drop-hint">or drop a file here</p>
-        <div class="progress" id="progress"><div id="bar"></div></div>
+        <button class="btn" type="button" id="pickBtn">Choose files</button>
+        <input type="file" id="fileInput" multiple hidden>
+        <p class="drop-hint">or drop files here</p>
+        <div class="progress" id="progress">
+          <div class="label" id="progressLabel"></div>
+          <div class="track"><div class="bar" id="bar"></div></div>
+        </div>
       </div>
-      <ul class="files scroll" id="files"></ul>
+      <ul class="files" id="files"></ul>
 
       <h2>Network activity</h2>
-      <ul class="activity scroll" id="activity"></ul>
+      <ul class="activity scroll activity-wrap" id="activity"></ul>
     </aside>
   </main>
 
+  <!-- Mailbox overlay (the user stays inside the room) -->
+  <div class="overlay" id="mailOverlay" hidden>
+    <div class="mail-dialog" role="dialog" aria-modal="true" aria-labelledby="mailTitle">
+      <header class="dialog-head">
+        <div class="grow">
+          <h2 id="mailTitle">Mailbox</h2>
+          <div class="sub" id="mailAddr"></div>
+        </div>
+        <button type="button" class="icon-btn" id="mailClose" aria-label="Close mailbox">&times;</button>
+      </header>
+      <div class="mail-body" id="mailBodyWrap" data-view="list">
+        <aside class="mail-side">
+          <button type="button" class="btn compose-btn" id="composeBtn">Compose mail</button>
+          <ul class="mail-list" id="mailList"></ul>
+        </aside>
+        <section class="mail-main">
+          <div id="mailReader"></div>
+          <form class="compose-form" id="composeForm" hidden>
+            <button type="button" class="btn ghost small mail-back" id="composeBack">Back to inbox</button>
+            <h2 class="compose-title">New mail</h2>
+            <div class="to-line">To: <strong id="toLine">Everyone in the room</strong></div>
+            <label class="field">
+              <span>Subject</span>
+              <input type="text" id="subject" maxlength="120" placeholder="Subject" autocomplete="off" required>
+            </label>
+            <label class="field">
+              <span>Message</span>
+              <textarea id="mailText" maxlength="5000" placeholder="Write your message here..." required></textarea>
+              <div class="counter"><span id="charCount">0</span> / 5000</div>
+            </label>
+            <p class="compose-status" id="composeStatus" role="status"></p>
+            <div class="compose-actions">
+              <button type="button" class="btn ghost" id="cancelCompose">Cancel</button>
+              <button type="submit" class="btn" id="sendBtn">Send mail</button>
+            </div>
+          </form>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- File preview overlay -->
+  <div class="overlay" id="lightbox" hidden>
+    <div class="lb-card" role="dialog" aria-modal="true" aria-labelledby="lbTitle">
+      <header class="dialog-head">
+        <div class="grow">
+          <h2 id="lbTitle">Preview</h2>
+          <div class="sub" id="lbSub"></div>
+        </div>
+        <div class="lb-actions">
+          <a class="btn small" id="lbDownload" href="#">Download</a>
+          <button type="button" class="icon-btn" id="lbClose" aria-label="Close preview">&times;</button>
+        </div>
+      </header>
+      <div class="lb-body" id="lbBody"></div>
+    </div>
+  </div>
+
+  <!-- Confirm dialog -->
+  <div class="overlay confirm" id="confirmBox" hidden>
+    <div class="confirm-card" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle">
+      <h2 id="confirmTitle">Are you sure?</h2>
+      <p id="confirmText"></p>
+      <div class="actions">
+        <button type="button" class="btn ghost" id="confirmNo">Cancel</button>
+        <button type="button" class="btn danger" id="confirmYes">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden role="status"></div>
+
   <script src="js/common.js"></script>
   <script src="js/room.js"></script>
+  <script src="js/files.js"></script>
+  <script src="js/mail.js"></script>
 </body>
 </html>

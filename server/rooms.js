@@ -1,5 +1,7 @@
 // In-memory storage for rooms. Nothing is saved in a database (keeps the project simple).
-// rooms = { 'ROOM1': { users: Map(name -> websocket), messages: [], files: [] } }
+// rooms = { 'ROOM1': { users: Map(name -> websocket), members: Set(names), messages: [], files: [] } }
+const { kindOf } = require('./filetypes');
+
 const rooms = {};
 let fileCounter = 0;
 
@@ -16,7 +18,11 @@ function mailKey(name) {
 }
 
 function getRoom(code) {
-  if (!rooms[code]) rooms[code] = { users: new Map(), messages: [], files: [] };
+  if (!rooms[code]) {
+    // users   = people online right now
+    // members = everybody who has ever joined (so room mail also reaches people who are offline)
+    rooms[code] = { users: new Map(), members: new Set(), messages: [], files: [] };
+  }
   return rooms[code];
 }
 
@@ -28,9 +34,14 @@ function addMessage(code, message) {
 
 function addFile(code, info) {
   fileCounter += 1;
-  const file = { id: 'f' + fileCounter, ...info };
+  const file = { id: 'f' + fileCounter, kind: kindOf(info.filename), ...info };
   getRoom(code).files.push(file);
   return file;
 }
 
-module.exports = { cleanRoom, cleanName, mailKey, getRoom, addMessage, addFile };
+function removeFile(code, id) {
+  const room = getRoom(code);
+  room.files = room.files.filter((f) => f.id !== id);
+}
+
+module.exports = { cleanRoom, cleanName, mailKey, getRoom, addMessage, addFile, removeFile };

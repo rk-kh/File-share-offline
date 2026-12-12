@@ -1,4 +1,5 @@
-// Room page: chat (WebSocket), file upload/download (HTTP), live activity list.
+// Room page, part 1: connection (WebSocket), chat, online users, activity list, phone tabs.
+// File handling is in files.js and the mailbox is in mail.js.
 const params = getParams();
 const room = params.get('room');
 const myName = params.get('name');
@@ -6,13 +7,23 @@ if (!room || !myName) location.href = 'index.html'; // opened without joining fi
 
 document.getElementById('roomChip').textContent = 'Room ' + room;
 document.getElementById('meChip').textContent = 'You: ' + myName;
-document.getElementById('mailLink').href = 'mailbox.html?name=' + encodeURIComponent(myName);
 document.title = 'NetShare - ' + room;
+
+// A random id for THIS browser tab. If the phone sleeps and reconnects, the server sees the same id
+// and knows it is the same person (not somebody else trying to use the same name).
+const sessionKey = `netshare-session:${room}:${myName}`;
+let sessionId = sessionStorage.getItem(sessionKey);
+if (!sessionId) {
+  sessionId = (globalThis.crypto && crypto.randomUUID)
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  sessionStorage.setItem(sessionKey, sessionId);
+}
 
 const messagesBox = document.getElementById('messages');
 const usersList = document.getElementById('users');
-const filesList = document.getElementById('files');
 const activityList = document.getElementById('activity');
+const connBanner = document.getElementById('connBanner');
 
 // ---------- 0. Phone tabs (Chat / Files / People) ----------
 // On a phone only one panel is visible at a time. On a laptop all three show and the tabs are hidden.
@@ -35,45 +46,85 @@ function markUnread(name) {
 }
 tabButtons.forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
 
-// ---------- 1. Open the WebSocket connection ----------
-const socket = new WebSocket(`ws://${location.host}/ws`);
+// ---------- 1. WebSocket connection (with automatic reconnect) ----------
+let socket = null;
+let retries = 0;
+let leaving = false;
+let reconnectTimer = null;
 
-socket.addEventListener('open', () => {
-  socket.send(JSON.stringify({ type: 'join', room, name: myName }));
-});
+function send(data) {
+  if (socket && socket.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify(data));
+    return true;
+  }
+  return false;
+}
 
-socket.addEventListener('message', (event) => {
-  const data = JSON.parse(event.data);
+function connect() {
+  clearTimeout(reconnectTimer);
+  const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+  socket = new WebSocket(`${scheme}://${location.host}/ws`);
+
+  socket.addEventListener('open', () => {
+    retries = 0;
+    send({ type: 'join', room, name: myName, sessionId });
+  });
+
+  socket.addEventListener('message', (event) => handleServerMessage(JSON.parse(event.data)));
+
+  socket.addEventListener('close', () => {
+    if (leaving) return;
+    connBanner.hidden = false;
+    retries += 1;
+    reconnectTimer = setTimeout(connect, Math.min(retries * 1000, 5000)); // wait 1s, 2s ... max 5s
+  });
+}
+
+function handleServerMessage(data) {
   if (data.type === 'joined') {
+    connBanner.hidden = true;
     messagesBox.innerHTML = '';
     data.messages.forEach(addMessage);
     if (!data.messages.length) messagesBox.innerHTML = '<p class="empty">No messages yet. Say hello.</p>';
-    data.files.forEach(addFile);
+    renderFiles(data.files);
   } else if (data.type === 'users') {
     showUsers(data.users);
   } else if (data.type === 'chat') {
     addMessage(data);
   } else if (data.type === 'file') {
     addFile(data.file);
+  } else if (data.type === 'fileDeleted') {
+    removeFileCard(data.id);
   } else if (data.type === 'notice') {
     addActivity(data);
+  } else if (data.type === 'newmail') {
+    refreshMail();
+  } else if (data.type === 'toast') {
+    toast(data.text, true);
   } else if (data.type === 'error') {
-    alert(data.text);
-    location.href = 'index.html';
+    leaving = true; // do not reconnect
+    toast(data.text, true);
+    setTimeout(() => (location.href = 'index.html'), 2000);
+  }
+}
+
+// A phone that was asleep reconnects as soon as you come back to the page.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && !leaving && (!socket || socket.readyState > WebSocket.OPEN)) {
+    retries = 0;
+    connect();
   }
 });
-
-socket.addEventListener('close', () => {
-  addActivity({ protocol: 'WebSocket', text: 'Connection to the server was lost. Refresh the page.', time: Date.now() });
-});
+// Start only after all scripts (files.js, mail.js) are loaded.
+window.addEventListener('load', connect);
 
 // ---------- 2. Chat ----------
 document.getElementById('chatForm').addEventListener('submit', (event) => {
   event.preventDefault();
   const input = document.getElementById('chatInput');
   const text = input.value.trim();
-  if (!text || socket.readyState !== WebSocket.OPEN) return;
-  socket.send(JSON.stringify({ type: 'chat', text }));
+  if (!text) return;
+  if (!send({ type: 'chat', text })) return toast('Not connected yet. Please wait a moment.', true);
   input.value = '';
 });
 
@@ -97,53 +148,10 @@ function showUsers(users) {
     .join('');
 }
 
-// ---------- 4. Files ----------
-function addFile(f) {
-  const li = document.createElement('li');
-  li.innerHTML =
-    `<div class="name">${escapeHtml(f.filename)}</div>` +
-    `<div class="meta">${formatSize(f.size)} from ${escapeHtml(f.uploader)} <span class="badge ${f.via}">${f.via}</span> ` +
-    `<a href="/download/${encodeURIComponent(room)}/${f.id}">Download</a></div>`;
-  filesList.prepend(li);
-  markUnread('files');
-}
-
-const fileInput = document.getElementById('fileInput');
-const dropBox = document.getElementById('dropBox');
-document.getElementById('pickBtn').addEventListener('click', () => fileInput.click());
-fileInput.addEventListener('change', () => { if (fileInput.files[0]) upload(fileInput.files[0]); fileInput.value = ''; });
-dropBox.addEventListener('dragover', (e) => { e.preventDefault(); dropBox.classList.add('over'); });
-dropBox.addEventListener('dragleave', () => dropBox.classList.remove('over'));
-dropBox.addEventListener('drop', (e) => {
-  e.preventDefault();
-  dropBox.classList.remove('over');
-  if (e.dataTransfer.files[0]) upload(e.dataTransfer.files[0]);
-});
-
-// Upload = HTTP POST. We send the raw file as the body and put the details in headers.
-function upload(file) {
-  const xhr = new XMLHttpRequest();
-  xhr.open('POST', '/api/upload');
-  xhr.setRequestHeader('x-room', room);
-  xhr.setRequestHeader('x-user', encodeURIComponent(myName));
-  xhr.setRequestHeader('x-filename', encodeURIComponent(file.name));
-
-  const progress = document.getElementById('progress');
-  const bar = document.getElementById('bar');
-  progress.style.display = 'block';
-  bar.style.width = '0%';
-  xhr.upload.onprogress = (e) => { if (e.lengthComputable) bar.style.width = (e.loaded / e.total) * 100 + '%'; };
-  xhr.onload = () => { progress.style.display = 'none'; };
-  xhr.onerror = () => {
-    progress.style.display = 'none';
-    addActivity({ protocol: 'HTTP', text: 'Upload failed. Check your connection to the server.', time: Date.now() });
-  };
-  xhr.send(file);
-}
-
-// ---------- 5. Network activity list ----------
+// ---------- 4. Network activity list ----------
 function addActivity(n) {
   const li = document.createElement('li');
   li.innerHTML = `<span class="t">${formatTime(n.time)}</span><span class="badge ${n.protocol}">${n.protocol}</span> ${escapeHtml(n.text)}`;
   activityList.prepend(li);
+  while (activityList.children.length > 60) activityList.lastChild.remove(); // keep the list short
 }

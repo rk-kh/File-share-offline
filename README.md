@@ -67,25 +67,26 @@ netshare/
 ├── server/                 BACKEND (runs on the server laptop)
 │   ├── index.js            starts all 5 services
 │   ├── config.js           all port numbers and folders in one place
-│   ├── http.js             HTTP: website, upload, download, mailbox API
-│   ├── websocket.js        WebSocket: chat, join/leave, online users
+│   ├── http.js             HTTP: website, upload, download, file preview, mailbox + room-mail API
+│   ├── websocket.js        WebSocket: chat, join/leave, online users, delete file, heartbeat
 │   ├── tcp.js              RAW TCP: file receiver with our own header format
 │   ├── udp.js              UDP: discovery broadcast + notices
 │   ├── smtp.js             SMTP: local mail server + email sending + mailbox reading
 │   ├── share.js            runs when a file arrives; notifies via WS + UDP + SMTP
-│   ├── rooms.js            in-memory storage of rooms, messages, files
+│   ├── rooms.js            in-memory storage of rooms, members, messages, files
+│   ├── filetypes.js        decides if a file can be previewed (image, video, audio, PDF, text)
 │   ├── network.js          finds LAN IP and broadcast address
 │   └── logger.js           prints "[time] [PROTOCOL] message" in the terminal
 ├── public/                 FRONTEND (sent to the browser over HTTP)
 │   ├── index.html          join page (name + room code)
-│   ├── room.html           chat + files + online users + network activity
-│   ├── mailbox.html        inbox showing SMTP emails
+│   ├── room.html           chat + files + online users + activity + mailbox/preview windows
 │   ├── css/style.css       all styling (includes the phone/tablet layout)
 │   └── js/
 │       ├── common.js       small helper functions
 │       ├── join.js         logic of the join page
-│       ├── room.js         WebSocket chat, file upload, live updates
-│       └── mailbox.js      loads and shows emails
+│       ├── room.js         WebSocket connection (auto-reconnect), chat, users, activity
+│       ├── files.js        file list, preview window, upload, delete button
+│       └── mail.js         mailbox window: inbox, read mail, compose mail to the room
 ├── cli-client/             command-line tools (browsers cannot use raw TCP/UDP)
 │   ├── tcpSend.js          send a file using raw TCP
 │   └── udpListen.js        listen to UDP broadcasts
@@ -140,11 +141,33 @@ The server reads up to the first newline (header), then saves the remaining byte
 2. **UDP**: a broadcast `NOTICE|<room>|<text>` goes to the whole LAN.
 3. **SMTP**: an email is sent to every other member currently in the room.
 
-**Step 9: Email (SMTP).** `nodemailer` connects to our own SMTP server on port 2525 and runs the SMTP conversation (`HELO`, `MAIL FROM`, `RCPT TO`, `DATA`, `QUIT`). The server saves the mail in `mailbox/<name>/`. Each user's address is `<name>@netshare.local`. `mailbox.html` shows the inbox. This never touches the internet.
+**Step 9: Email (SMTP).** `nodemailer` connects to our own SMTP server on port 2525 and runs the SMTP conversation (`HELO`, `MAIL FROM`, `RCPT TO`, `DATA`, `QUIT`). The server saves the mail in `mailbox/<name>/`. Each user's address is `<name>@netshare.local`. The **Mailbox** button opens a window on top of the room (you stay online) that shows the inbox. This never touches the internet.
 
-**Step 10: Download (HTTP).** Clicking "Download" sends an HTTP GET to `/download/<room>/<file-id>`; the server replies with the file.
+**Step 10: Preview and download (HTTP).** "Download" sends an HTTP GET to `/download/<room>/<file-id>` and saves the file. "Preview" sends a GET to `/view/<room>/<file-id>`, and the browser shows the file inside the page (see section 5b).
 
 **Step 11: Leave.** When a tab closes, the WebSocket closes, and the server removes the user and updates everyone's online list.
+
+### 5b. Features added later
+
+**Mailbox window and room mail.** The Mailbox button opens a window above the room, so nobody leaves the room or goes offline. Inside you can read mails and press **Compose mail**. A mail has only a **subject** and a **message**, because it goes to **everyone who has joined the room** (also people who are offline right now) and the sender keeps a copy.
+- The browser sends `POST /api/mail/send` (JSON). The server passes the mail to `nodemailer`, which delivers it through our SMTP server (port 2525) into each member's mailbox folder.
+- The room's **Network activity** list only shows *"Ali sent a mail to the room"*. The subject and text are **never** broadcast, they can only be read in each person's mailbox.
+- The Mailbox button shows an orange counter with the number of unread mails. The server sends a small `newmail` WebSocket message so the counter updates instantly.
+
+**File preview.** Every shared file shows as a card:
+| File type | What others see |
+|---|---|
+| Pictures (jpg, png, gif, webp, svg) | A picture thumbnail in the list; **Preview** opens it large |
+| Video / audio (mp4, webm, mp3, wav ...) | **Preview** plays it in the browser |
+| PDF | **Preview** shows it in a viewer (if the phone browser cannot show PDFs, use "Open in new tab" or Download) |
+| Text and code (txt, md, csv, json, js, py ...) | **Preview** shows the first 20 KB |
+| Word, Excel, PowerPoint, zip and others | A coloured file-type tile and **Download** (browsers cannot show these without extra libraries or internet) |
+
+How it works: `filetypes.js` decides the type from the file extension. `GET /view/...` sends the file with the right `Content-Type` and `Content-Disposition: inline`. For safety, the server chooses the content type itself (never the uploader), and uploaded files are served with a sandbox policy so they can never run scripts.
+
+**Delete a shared file.** Only the person who shared a file sees a red **Delete** button on it. After a confirmation, the browser sends `{type:"deleteFile", id}` over the WebSocket. The server checks that the sender is the uploader (so another user cannot delete it even by sending a fake message), removes the file from the `uploads/` folder, and tells every browser to remove the card.
+
+**Auto-reconnect.** If a phone sleeps or Wi-Fi drops, the page shows "Reconnecting..." and joins again by itself. A random session id (kept per browser tab) lets the server know it is the same person, so the name is not blocked.
 
 ---
 
@@ -158,6 +181,21 @@ Client-server. All devices talk to one central server, which forwards chat messa
 
 **Q: Can it be used on a mobile phone?**
 Yes. The frontend is responsive: CSS media queries switch the layout at 900px width and below. The phone only needs a browser and the same Wi-Fi; nothing is installed on it. On small screens the room page shows Chat, Files and People as tabs.
+
+**Q: How does the room mail work? Is it a private message?**
+No, it is a mail to the whole room. The browser sends the subject and text to the server (HTTP POST). The server sends one SMTP mail per room member through our own SMTP server. Everyone only sees in the activity list that a mail was sent; the content is read from the mailbox.
+
+**Q: How do you show a picture or PDF to other users?**
+Each shared file gets a URL like `/view/<room>/<id>`. The browser requests it with HTTP GET and the server answers with the file and the correct `Content-Type` (for example `image/png`), so the browser displays it instead of downloading it.
+
+**Q: What is an HTTP Range request? Where did you use it?**
+It asks for only part of a file (`Range: bytes=0-20000`). We use it for the text preview so a huge file does not have to be loaded fully. The server answers `206 Partial Content`.
+
+**Q: Who can delete a file? Can someone cheat?**
+Only the uploader. The server checks `file.uploader === the name of the WebSocket connection`, so a fake delete message from another user is refused.
+
+**Q: What happens if a phone loses Wi-Fi for a moment?**
+The WebSocket closes, the page shows a banner and reconnects automatically. The server also sends a heartbeat (ping) every 30 seconds, so dead connections are removed and the name becomes free again.
 
 **Q: Does it need internet?**
 No. It needs a local network (router, hotspot) so devices can reach each other. Internet is used only once to install libraries with `npm install`. The website uses no CDN, so even the colours and fonts load from the server itself.
@@ -230,9 +268,9 @@ Tip: for SMTP, capture on the loopback interface, because nodemailer connects to
 
 | Member | Files |
 |---|---|
-| 1 | `http.js`, `public/` pages, `css/style.css`, `join.js` |
-| 2 | `websocket.js`, `rooms.js`, `tcp.js`, `udp.js`, `cli-client/` |
-| 3 | `smtp.js`, `share.js`, `mailbox.html/js`, Wireshark captures, report |
+| 1 | `http.js`, `filetypes.js`, `room.html`, `css/style.css`, `join.js`, `files.js` |
+| 2 | `websocket.js`, `rooms.js`, `room.js`, `tcp.js`, `udp.js`, `cli-client/` |
+| 3 | `smtp.js`, `share.js`, `mail.js`, Wireshark captures, report |
 
 Everyone should still understand the full flow in section 5.
 
@@ -244,7 +282,7 @@ Everyone should still understand the full flow in section 5.
 |---|---|
 | Other device cannot open the site | Same Wi-Fi? Correct IP? Allow Node in Windows Firewall (Private network). Try a phone hotspot (some routers block device-to-device traffic). |
 | "Port already in use" | Close the other copy of the server, or change the port in `server/config.js`. |
-| "That name is already used" | Someone in the room has that name. Pick another name. |
+| "That name is already used" | Someone in the room has that name. Pick another name. (Reloading your own tab is fine.) |
 | No emails in the mailbox | Emails go to members who are **online in the room** when a file is shared, and not to the uploader. Open the mailbox with the same name. |
 | UDP listener hears nothing on another laptop | Allow UDP port 7000 in the firewall, and make sure both laptops are on the same subnet. |
 | Site looks unstyled offline | The project loads nothing from the internet; hard-refresh the page (Ctrl+F5). |

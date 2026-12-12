@@ -8,7 +8,7 @@ const path = require('path');
 const { SMTPServer } = require('smtp-server');
 const nodemailer = require('nodemailer');
 const { SMTP_PORT, MAIL_DIR } = require('./config');
-const { mailKey } = require('./rooms');
+const { mailKey, cleanName } = require('./rooms');
 const { log } = require('./logger');
 
 // ---------- 1. The mail SERVER (receives mail) ----------
@@ -45,18 +45,24 @@ const transporter = nodemailer.createTransport({
   ignoreTLS: true,
 });
 
-function sendMail(toName, subject, text) {
+function sendMail(toName, subject, text, fromName) {
+  const sender = cleanName(fromName) || 'NetShare';
+  const senderAddress = `${mailKey(sender)}@netshare.local`;
   return transporter
     .sendMail({
-      from: 'NetShare <netshare@netshare.local>',
+      from: `${sender} <${senderAddress}>`,
       to: `${mailKey(toName)}@netshare.local`,
       subject,
       text,
     })
-    .catch((err) => log('SMTP', 'send failed: ' + err.message));
+    .then(() => true)
+    .catch((err) => {
+      log('SMTP', 'send failed: ' + err.message);
+      return false;
+    });
 }
 
-// ---------- 3. Reading the mailbox (used by mailbox.html) ----------
+// ---------- 3. Reading the mailbox (used by the mailbox window in the room page) ----------
 function decodeBody(body, encoding) {
   encoding = (encoding || '').toLowerCase();
   if (encoding === 'base64') return Buffer.from(body.replace(/\s/g, ''), 'base64').toString('utf8');
@@ -70,6 +76,7 @@ function decodeBody(body, encoding) {
 
 function decodeHeader(value) {
   // Handles =?UTF-8?B?....?= style headers (used for non-English characters)
+  value = value.replace(/(\?=)\s+(=\?)/g, '$1$2'); // encoded words next to each other are joined
   return value.replace(/=\?utf-8\?([bq])\?([^?]*)\?=/gi, (m, kind, data) =>
     kind.toLowerCase() === 'b'
       ? Buffer.from(data, 'base64').toString('utf8')

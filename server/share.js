@@ -26,16 +26,19 @@ function fileShared({ room, user, filename, storedName, size, via }) {
   udp.notify(room, `${user} shared ${filename}`);
 
   // 3. SMTP: email everyone else who is online in the room
-  for (const member of ws.getMembers(room)) {
-    if (member === user) continue;
+  const others = ws.getMembers(room).filter((m) => m !== user);
+  const mails = others.map((member) =>
     smtp.sendMail(
       member,
       `New file in room ${room}`,
       `Hello ${member},\n\n${user} shared the file "${filename}" (${formatSize(size)}) in room ${room}.\n` +
         `Open NetShare and download it from the Shared files list.\n\n- NetShare`
-    );
+    )
+  );
+  if (others.length) {
+    ws.notice(room, 'SMTP', 'Email notifications sent to other members');
+    Promise.all(mails).then(() => ws.broadcast(room, { type: 'newmail' })); // refresh unread badges
   }
-  if (ws.getMembers(room).length > 1) ws.notice(room, 'SMTP', 'Email notifications sent to other members');
 }
 
 module.exports = { fileShared };
