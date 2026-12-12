@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NetShare - Mailbox</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="mail-page">
+  <header class="topbar">
+    <span class="brand">NetShare</span>
+    <span class="chip" id="addr">Mailbox</span>
+    <span class="spacer"></span>
+    <a href="index.html">Home</a>
+  </header>
+
+  <main class="mail-wrap" id="mailWrap">
+    <section class="panel mail-inbox">
+      <h2>Inbox <span class="badge SMTP">SMTP</span></h2>
+      <ul class="mail-list scroll" id="mailList"></ul>
+    </section>
+    <section class="panel mail-view" id="mailView">
+      <p class="empty">Select an email to read it. These emails were delivered by NetShare's own SMTP server, with no internet.</p>
+    </section>
+  </main>
+
+  <script src="js/common.js"></script>
+  <script src="js/mailbox.js"></script>
+</body>
+</html>

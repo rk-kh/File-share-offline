@@ -1,0 +1,13 @@
+{
+  "name": "netshare",
+  "version": "1.0.0",
+  "description": "NetShare - LAN chat and file sharing (CCN project)",
+  "main": "server/index.js",
+  "scripts": { "start": "node server/index.js" },
+  "dependencies": {
+    "express": "^4.19.2",
+    "nodemailer": "^6.9.14",
+    "smtp-server": "^3.13.4",
+    "ws": "^8.18.0"
+  }
+}

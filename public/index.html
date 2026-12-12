@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NetShare - Join a room</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main class="join">
+    <section>
+      <h1>NetShare</h1>
+      <p class="tagline">Chat and share files with everyone on your Wi-Fi. It works without internet.</p>
+
+      <form class="card" id="joinForm">
+        <label class="field">
+          <span>Your name</span>
+          <input type="text" id="name" maxlength="20" placeholder="e.g. Ali" autocomplete="off" required>
+        </label>
+        <label class="field">
+          <span>Room code</span>
+          <div class="row">
+            <input type="text" id="room" maxlength="20" placeholder="e.g. LAB1" autocomplete="off" required>
+            <button type="button" class="btn ghost" id="randomBtn">New code</button>
+          </div>
+          <small>Everyone who types the same code lands in the same room.</small>
+        </label>
+        <p class="error" id="error"></p>
+        <button class="btn" type="submit">Join room</button>
+      </form>
+
+      <div class="server-url" id="serverUrl" hidden></div>
+    </section>
+
+    <section class="network">
+      <h2>How the devices connect</h2>
+      <p>One laptop runs the server. Every other device opens its address in a browser.</p>
+
+      <svg class="diagram" viewBox="0 0 440 250" role="img" aria-label="One server laptop connected to three devices through a router">
+        <!-- wires -->
+        <path id="w1" class="wire" d="M220 80 L70 185"/>
+        <path id="w2" class="wire" d="M220 80 L220 185"/>
+        <path id="w3" class="wire" d="M220 80 L370 185"/>
+        <!-- server -->
+        <rect class="server" x="160" y="22" width="120" height="58" rx="10"/>
+        <text x="220" y="48" text-anchor="middle" style="fill:#fff;font-weight:700">Server laptop</text>
+        <text x="220" y="66" text-anchor="middle" style="fill:#cfe9e6;font-size:12px">runs NetShare</text>
+        <!-- devices -->
+        <rect class="box" x="20" y="185" width="100" height="44" rx="8"/>
+        <text x="70" y="212" text-anchor="middle">Laptop B</text>
+        <rect class="box" x="170" y="185" width="100" height="44" rx="8"/>
+        <text x="220" y="212" text-anchor="middle">Laptop C</text>
+        <rect class="box" x="320" y="185" width="100" height="44" rx="8"/>
+        <text x="370" y="212" text-anchor="middle">Phone</text>
+        <text x="220" y="140" text-anchor="middle" style="font-size:12px;fill:#5b6e76;paint-order:stroke;stroke:#fff;stroke-width:6px">Wi-Fi router or hotspot</text>
+        <!-- moving packets (one small animation: data travelling on the LAN) -->
+        <circle class="packet" r="5"><animateMotion dur="2.4s" repeatCount="indefinite"><mpath href="#w1"/></animateMotion></circle>
+        <circle class="packet" r="5"><animateMotion dur="2.4s" begin="0.8s" repeatCount="indefinite"><mpath href="#w2"/></animateMotion></circle>
+        <circle class="packet" r="5"><animateMotion dur="2.4s" begin="1.6s" repeatCount="indefinite"><mpath href="#w3"/></animateMotion></circle>
+      </svg>
+
+      <table class="ports">
+        <tr><th>Protocol</th><th>Port</th><th>Used for</th></tr>
+        <tr><td><span class="badge HTTP">HTTP</span> <span class="badge WebSocket">WebSocket</span></td><td id="pHttp">5000</td><td>Website, uploads, live chat</td></tr>
+        <tr><td><span class="badge TCP">TCP</span></td><td id="pTcp">6000</td><td>Raw file transfer</td></tr>
+        <tr><td><span class="badge UDP">UDP</span></td><td id="pUdp">7000</td><td>Discovery and notices</td></tr>
+        <tr><td><span class="badge SMTP">SMTP</span></td><td id="pSmtp">2525</td><td>Email notifications</td></tr>
+      </table>
+    </section>
+  </main>
+
+  <script src="js/common.js"></script>
+  <script src="js/join.js"></script>
+</body>
+</html>

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NetShare - Room</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="room-page">
+  <header class="topbar">
+    <span class="brand">NetShare</span>
+    <span class="chip" id="roomChip">Room</span>
+    <span class="chip" id="meChip">You</span>
+    <span class="spacer"></span>
+    <a href="#" id="mailLink" target="_blank">Mailbox</a>
+    <a href="index.html">Leave</a>
+  </header>
+
+  <!-- Tabs: only visible on phones, where one panel is shown at a time -->
+  <nav class="tabs" aria-label="Room sections">
+    <button type="button" data-tab="chat" class="active">Chat</button>
+    <button type="button" data-tab="files">Files</button>
+    <button type="button" data-tab="people" id="peopleTab">People</button>
+  </nav>
+
+  <main class="room-grid">
+    <!-- Left: who is online -->
+    <aside class="panel" data-tab="people">
+      <h2>Online (<span id="count">0</span>)</h2>
+      <ul class="users scroll" id="users"></ul>
+      <h2>Protocol colours</h2>
+      <ul class="legend">
+        <li><span class="badge HTTP">HTTP</span> web + upload</li>
+        <li><span class="badge WebSocket">WebSocket</span> live chat</li>
+        <li><span class="badge TCP">TCP</span> raw files</li>
+        <li><span class="badge UDP">UDP</span> broadcasts</li>
+        <li><span class="badge SMTP">SMTP</span> email</li>
+      </ul>
+    </aside>
+
+    <!-- Middle: chat -->
+    <section class="panel chat active" data-tab="chat">
+      <h2>Chat</h2>
+      <div class="scroll">
+        <div class="messages" id="messages"><p class="empty">No messages yet. Say hello.</p></div>
+      </div>
+      <form class="chat-form" id="chatForm">
+        <input type="text" id="chatInput" placeholder="Type a message" maxlength="1000" autocomplete="off">
+        <button class="btn" type="submit">Send</button>
+      </form>
+    </section>
+
+    <!-- Right: files + activity -->
+    <aside class="panel" data-tab="files">
+      <h2>Shared files</h2>
+      <div class="upload-box" id="dropBox">
+        <button class="btn" type="button" id="pickBtn">Choose a file</button>
+        <input type="file" id="fileInput" hidden>
+        <p class="drop-hint">or drop a file here</p>
+        <div class="progress" id="progress"><div id="bar"></div></div>
+      </div>
+      <ul class="files scroll" id="files"></ul>
+
+      <h2>Network activity</h2>
+      <ul class="activity scroll" id="activity"></ul>
+    </aside>
+  </main>
+
+  <script src="js/common.js"></script>
+  <script src="js/room.js"></script>
+</body>
+</html>
